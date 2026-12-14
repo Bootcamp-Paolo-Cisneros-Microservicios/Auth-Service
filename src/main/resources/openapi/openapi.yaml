@@ -1,0 +1,189 @@
+openapi: 3.0.3
+info:
+  title: Auth Service API
+  version: 1.0.0
+  description: |
+    Registro de usuarios e inicio de sesión. Emite el JWT (HS256, claims `sub`, `role`, `iat`, `exp`)
+    que el API Gateway valida en todas las demás rutas.
+
+    - `/auth/**` es público: el gateway no pide token para estas rutas.
+    - Todo usuario registrado por API tiene rol `CUSTOMER`. El usuario `ADMIN` se crea al arrancar
+      el servicio con las variables de entorno `ADMIN_USERNAME` y `ADMIN_PASSWORD`.
+    - El token dura 1 hora (`expiresIn` en segundos).
+
+    Los campos sin valor (`null`) se omiten en las respuestas JSON.
+
+servers:
+  - url: http://localhost:8080
+    description: API Gateway
+tags:
+  - name: Auth
+    description: Registro y login
+paths:
+  /auth/register:
+    post:
+      tags: [Auth]
+      operationId: register
+      summary: Registra un usuario con rol CUSTOMER
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+            example:
+              username: ana.perez
+              password: Secreta123
+      responses:
+        '201':
+          description: Usuario creado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserResponse'
+              example:
+                id: 6751f0c2a1b2c3d4e5f60718
+                username: ana.perez
+                role: CUSTOMER
+        '400':
+          description: Datos inválidos o el usuario ya existe (`Username already exists`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                duplicado:
+                  value:
+                    status: 400
+                    message: Username already exists
+                    timestamp: '2026-12-14T10:15:30.123'
+                validacion:
+                  value:
+                    status: 400
+                    message: 'password: size must be between 8 and 72'
+                    timestamp: '2026-12-14T10:15:30.123'
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /auth/login:
+    post:
+      tags: [Auth]
+      operationId: login
+      summary: Inicia sesión y devuelve el JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: ana.perez
+              password: Secreta123
+      responses:
+        '200':
+          description: Credenciales correctas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+              example:
+                token: eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhbmEucGVyZXoiLCJyb2xlIjoiQ1VTVE9NRVIifQ.firma
+                expiresIn: 3600
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          description: Usuario inexistente o contraseña incorrecta (mismo mensaje en ambos casos)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                status: 401
+                message: Invalid username or password
+                timestamp: '2026-12-14T10:15:30.123'
+        '500':
+          $ref: '#/components/responses/InternalError'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  responses:
+    BadRequest:
+      description: Error de validación del cuerpo
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 400
+            message: 'username: must not be blank'
+            timestamp: '2026-12-14T10:15:30.123'
+    InternalError:
+      description: Error inesperado
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            status: 500
+            message: Internal server error
+            timestamp: '2026-12-14T10:15:30.123'
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+          minLength: 3
+          maxLength: 50
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          description: Se guarda con BCrypt, nunca en texto plano
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+    UserResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+    TokenResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: JWT firmado con HS256
+        expiresIn:
+          type: integer
+          format: int64
+          description: Segundos de validez del token
+    Role:
+      type: string
+      enum: [ADMIN, CUSTOMER]
+    ErrorResponse:
+      type: object
+      properties:
+        status:
+          type: integer
+          description: Código HTTP
+        message:
+          type: string
+        timestamp:
+          type: string
+          description: Fecha y hora local ISO-8601 (sin zona horaria)
+          example: '2026-12-14T10:15:30.123'
